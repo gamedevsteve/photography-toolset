@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+
+# Per-machine tool config, not project config.
+.claude/settings.local.json
+
+# Scratch output, in case anyone runs the CLI from inside the repo.
+standard-borders/
+instagram-posts/
+instagram-stories/
+*.log

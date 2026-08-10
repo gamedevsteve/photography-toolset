@@ -1,0 +1,401 @@
+:root {
+  --bg: #1e1e1e;
+  --panel: #262626;
+  --line: #3a3a3a;
+  --text: #ececec;
+  --dim: #9a9a9a;
+  --accent: #2f7bf6;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --err: #f85149;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* The UA rule for [hidden] is only `display: none`, which any later `display`
+   declaration outranks. Several things here are .row or .radio (display: flex)
+   AND hidden — including the in-place destination, which must not be offered
+   for operations that re-encode. Without this they render regardless. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  user-select: none;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  height: 100vh;
+}
+
+/* ── Preview ──────────────────────────────────────────────────────────── */
+
+#preview-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 20px;
+  gap: 10px;
+}
+
+/* The pane MUST NOT be white, or the border being previewed is invisible. */
+#preview-pane {
+  flex: 1;
+  min-height: 0;
+  background: #6e6e6e;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+#frame {
+  background: #ffffff;
+  line-height: 0;
+  box-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+#preview-img {
+  display: block;
+}
+
+#empty-state {
+  text-align: center;
+  color: #e8e8e8;
+}
+
+#empty-state .big {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+#preview-caption {
+  margin: 0;
+  min-height: 16px;
+  color: var(--dim);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────── */
+
+#controls {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 18px;
+  overflow-y: auto;
+}
+
+h1 {
+  font-size: 15px;
+  margin: 0 0 16px;
+}
+
+.group {
+  margin-bottom: 20px;
+}
+
+.group > label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.hint {
+  color: var(--dim);
+  margin: 4px 0 0;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+button {
+  background: #3a3a3a;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #454545;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  width: 100%;
+  padding: 9px;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #4189f7;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 0;
+  margin-left: auto;
+}
+
+select,
+input[type='number'],
+input[type='text'],
+input[type='date'] {
+  width: 100%;
+  background: #1c1c1c;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+/* body sets user-select: none so the chrome doesn't highlight while dragging.
+   Text fields still have to be selectable, or you cannot correct a typo. */
+input,
+select {
+  user-select: text;
+}
+
+/* Metadata fields sit directly under their label, one per line. */
+.text-input {
+  margin-bottom: 10px;
+}
+
+input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: 1fr 74px;
+  gap: 10px;
+  align-items: center;
+}
+
+.radio,
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 6px 0;
+  font-weight: 400;
+}
+
+/* ── Rename ───────────────────────────────────────────────────────────── */
+
+/* Name gets the room; the starting number needs four digits at most. */
+#rename-fields .row {
+  display: grid;
+  grid-template-columns: 1fr 74px;
+  gap: 8px;
+}
+
+/* ── Confirmation ─────────────────────────────────────────────────────── */
+
+.panel {
+  padding: 12px;
+  background: #1c1c1c;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+}
+
+.panel h2 {
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+
+.panel .sub {
+  font-weight: 600;
+  margin: 10px 0 0;
+}
+
+#confirm-body ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  color: var(--dim);
+}
+
+#confirm-body li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.danger {
+  background: var(--err);
+  border-color: var(--err);
+}
+
+button.danger:hover:not(:disabled) {
+  background: #ff6259;
+}
+
+.panel .row {
+  margin-top: 12px;
+}
+
+/* ── Undo ─────────────────────────────────────────────────────────────── */
+
+#undo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#undo-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--dim);
+}
+
+#undo-list li span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+code {
+  background: #1c1c1c;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* ── File list ────────────────────────────────────────────────────────── */
+
+#file-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+#file-list li {
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#file-list li:hover {
+  background: #333;
+}
+
+#file-list li.selected {
+  background: var(--accent);
+}
+
+#file-list li.failed {
+  color: var(--err);
+}
+
+/* ── Progress & summary ───────────────────────────────────────────────── */
+
+#progress {
+  margin-top: 10px;
+}
+
+#progress-bar {
+  height: 5px;
+  background: #1c1c1c;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+#progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.12s linear;
+}
+
+#summary {
+  margin-top: 10px;
+  padding: 10px;
+  background: #1c1c1c;
+  border-radius: 6px;
+}
+
+#summary .counts {
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+#summary ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+#summary li {
+  color: var(--err);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ok {
+  color: var(--ok);
+}
+.warn {
+  color: var(--warn);
+}
+.err {
+  color: var(--err);
+}
+
+/* ── Drag & drop ──────────────────────────────────────────────────────── */
+
+#drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: none;
+  place-items: center;
+  background: rgba(47, 123, 246, 0.18);
+  border: 3px dashed var(--accent);
+  font-size: 17px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+body.dragging #drop-overlay {
+  display: grid;
+}

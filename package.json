@@ -1,0 +1,68 @@
+{
+  "name": "photo-toolset",
+  "productName": "Photo Toolset",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standardised image edits for film scans: white borders, Instagram exports, and film metadata tagging that never touches pixels. Desktop app + CLI, sharing one core.",
+  "author": "Steve Clark",
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gamedevsteve/photography-toolset.git"
+  },
+  "main": "src/app/main.js",
+  "bin": {
+    "photo-toolset": "src/cli/index.js"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "cli": "node src/cli/index.js",
+    "build": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64",
+    "install-app": "rm -rf '/Applications/Photo Toolset.app' && cp -R 'dist/mac-arm64/Photo Toolset.app' /Applications/",
+    "verify-border": "node scripts/verify-border.js",
+    "verify-tag": "node scripts/verify-tag.js",
+    "verify-instagram": "node scripts/verify-instagram.js"
+  },
+  "dependencies": {
+    "commander": "^14.0.3",
+    "sharp": "^0.35.3"
+  },
+  "devDependencies": {
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.steve.photo-toolset",
+    "productName": "Photo Toolset",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.md",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/sharp/**/*",
+      "**/node_modules/@img/**/*"
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["arm64"]
+        }
+      ],
+      "category": "public.app-category.photography",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    }
+  }
+}

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- No remote content of any kind; previews arrive as data: URLs. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; style-src 'self'; script-src 'self';"
+    />
+    <title>Photo Toolset</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="drop-overlay"><span>Drop images or folders</span></div>
+
+    <main>
+      <!-- ── Left: live preview ─────────────────────────────────────────── -->
+      <section id="preview-column">
+        <div id="preview-pane">
+          <div id="empty-state">
+            <p class="big">No images yet</p>
+            <p>Choose images or drag them here.</p>
+          </div>
+          <div id="frame"><img id="preview-img" alt="" /></div>
+        </div>
+        <p id="preview-caption"></p>
+      </section>
+
+      <!-- ── Right: controls ────────────────────────────────────────────── -->
+      <aside id="controls">
+        <h1>Photo Toolset</h1>
+
+        <div class="group">
+          <label for="operation">Operation</label>
+          <select id="operation"></select>
+          <p class="hint" id="operation-hint"></p>
+        </div>
+
+        <div class="group">
+          <label>Images</label>
+          <div class="row">
+            <button id="choose-files">Choose Images…</button>
+            <button id="choose-folder">Choose Folder…</button>
+          </div>
+          <div class="row">
+            <span class="hint" id="file-count">Nothing selected</span>
+            <button id="clear-files" class="link" hidden>Clear</button>
+          </div>
+          <ul id="file-list"></ul>
+        </div>
+
+        <div class="group" id="params"></div>
+
+        <div class="group">
+          <label>Save to</label>
+          <label class="radio">
+            <input type="radio" name="destination" value="beside-source" checked />
+            <!-- The folder name is filled in from the selected operation, which
+                 is the only thing that knows where it writes. -->
+            <span
+              >A <code id="output-folder-name">standard-borders</code> folder next to
+              each original</span
+            >
+          </label>
+          <label class="radio">
+            <input type="radio" name="destination" value="single-folder" />
+            <span>One folder…</span>
+          </label>
+          <!-- Only offered for metadata operations. The renderer hides it for
+               anything that re-encodes; core refuses the combination anyway. -->
+          <label class="radio" id="in-place-choice" hidden>
+            <input type="radio" name="destination" value="in-place" />
+            <span>The original files <strong>(overwrites them)</strong></span>
+          </label>
+          <div class="row" id="folder-row" hidden>
+            <button id="choose-output">Choose…</button>
+            <span class="hint" id="output-folder">None chosen</span>
+          </div>
+        </div>
+
+        <!-- Renaming needs in-place, so this rides along with it. -->
+        <div class="group" id="rename-group" hidden>
+          <label class="check">
+            <input type="checkbox" id="rename-enabled" />
+            <span>Also rename the batch</span>
+          </label>
+          <div id="rename-fields" hidden>
+            <div class="row">
+              <input
+                type="text"
+                id="rename-base"
+                placeholder="rally-shoot"
+                spellcheck="false"
+              />
+              <input type="number" id="rename-start" min="1" step="1" value="1" />
+            </div>
+            <p class="hint">
+              Files become <code>name-01</code>, <code>name-02</code>, … numbered
+              from the starting number, restarting in each folder.
+            </p>
+          </div>
+        </div>
+
+        <div class="group">
+          <!-- Label is set from the selected operation; "Run" is only what shows
+               for the instant before the operation list arrives. -->
+          <button id="run" class="primary" disabled>Run</button>
+          <button id="cancel" hidden>Cancel</button>
+          <div id="progress" hidden>
+            <div id="progress-bar"><div id="progress-fill"></div></div>
+            <p class="hint" id="progress-text"></p>
+          </div>
+          <div id="summary" hidden></div>
+        </div>
+
+        <!-- Shown between "Run" and any actual work when the originals are at
+             stake. The contents come from a real dry run in core, never from a
+             guess made here. -->
+        <div class="group panel" id="confirm-panel" hidden>
+          <h2 id="confirm-title">Check before writing</h2>
+          <div id="confirm-body"></div>
+          <div class="row">
+            <button id="confirm-go" class="primary danger">Write to originals</button>
+            <button id="confirm-cancel">Back</button>
+          </div>
+        </div>
+
+        <div class="group" id="undo-group" hidden>
+          <label>Recent renames</label>
+          <ul id="undo-list"></ul>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Classic scripts: shared geometry first, then the UI that uses it. -->
+    <script src="../../core/geometry.js"></script>
+    <script src="renderer.js"></script>
+  </body>
+</html>
