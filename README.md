@@ -315,11 +315,19 @@ worth stating plainly.
 - **TIFF is written in place**, appending before it repoints the header. Those
   two steps in that order mean an interruption leaves a few unreferenced bytes at
   the end of a perfectly valid file. Reversed, it would leave a dead file.
-- **Batch renames use `link` + `unlink`, never `rename`.** `rename(2)` silently
-  destroys an existing destination — it would eat a `rally-shoot-03.jpg` that was
-  sitting there from a previous session. `link` fails instead, and the batch stops
-  before anything moves. (The atomic write above is the one place `rename` *is*
-  correct, because there the target is the very file being rewritten.)
+- **Batch renames never overwrite.** `rename(2)` silently destroys an existing
+  destination — it would eat a `rally-shoot-03.jpg` that was sitting there from a
+  previous session. So renames use `link` + `unlink`, which fails instead, and
+  the batch stops before anything moves. (The atomic write above is the one place
+  a bare `rename` *is* correct, because there the target is the very file being
+  rewritten.)
+
+  **exFAT, FAT32 and most SMB mounts have no hard links**, so `link` is simply
+  unavailable there — which covers the external drive most scans live on. On
+  those the tool checks the destination is free and then uses `rename`. The
+  no-clobber guarantee is kept; what is given up is atomicity of the check, so a
+  file created at the destination in the instant between the check and the move
+  would be lost. Locally that window is one syscall wide.
 - **Every write is read back and verified.** Preserved regions must hash
   identical, the file must still parse, and the tags must read back as requested.
   Silent corruption becomes a loud per-file failure.

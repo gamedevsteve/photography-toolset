@@ -5,7 +5,8 @@
 // destructive. Three rules make it safe, and all three are load-bearing.
 //
 // ---------------------------------------------------------------------------
-// 1. link() + unlink(), NEVER rename()
+// 1. Never overwrite. link() + unlink() where that is possible, and a checked
+//    rename() only where it is not.
 //
 // rename(2) silently replaces an existing destination. If the user already has a
 // rally-shoot-003.jpg that is not part of this batch, a bare rename would delete
@@ -13,7 +14,28 @@
 // exactly the behaviour we want: refuse, and lose nothing.
 //
 // link() also preserves the inode, so extended attributes, Finder tags, the
-// creation date and any hard links to the file all survive the rename.
+// creation date and any hard links to the file all survive the rename. That is
+// a genuine benefit, but it is NOT the reason link() is here. Refusing to
+// clobber is. Keep the two straight: the second is a bonus available on APFS
+// and HFS+, and the fallback below gives it up. The first is the guarantee, and
+// nothing may give that up.
+//
+// The fallback exists because hard links are not universal. exFAT, FAT32 and
+// most SMB mounts have no concept of them, and link() there fails outright —
+// which is to say the tool could not rename a single file on the external drive
+// most people keep their scans on. On those filesystems rename(2) is the only
+// way to move a file at all, so we check the destination is free and then use
+// it.
+//
+// That check is not atomic, and the difference matters enough to write down: a
+// file created at the destination between the check and the rename is
+// destroyed. Locally that window is one syscall wide. Over SMB it is as wide as
+// the client caches a negative lookup, which can be seconds. Nothing cheap
+// closes it — reserving the name with O_CREAT|O_EXCL first only trades it for a
+// zero-byte file left behind if the process dies mid-move, which recovery would
+// then happily restore over the real photo. So the window is accepted, and
+// narrowed by checkTargets() refusing the whole batch up front and by phase 1
+// having already vacated every name phase 2 needs.
 //
 // ---------------------------------------------------------------------------
 // 2. Two phases, via temporary names
@@ -32,6 +54,11 @@
 // So every file goes to a unique temporary name first (phase 1), and only then
 // to its final name (phase 2). By the time phase 2 starts, every final name is
 // guaranteed free.
+//
+// undoManifest() is bound by this too. An undo is the inverse permutation, and
+// inverses of cycles are cycles, so it stages through temporary names exactly
+// the same way. It is not a "just move everything back" loop, and turning it
+// into one silently moves files onto each other.
 //
 // ---------------------------------------------------------------------------
 // 3. A manifest, fsynced BEFORE the first move
@@ -92,12 +119,97 @@ const exists = async (filePath) => {
 };
 
 /**
- * Move a file by creating a second name for it and dropping the first.
- * Throws EEXIST rather than overwriting — see rule 1.
+ * Stricter than exists(): "I could not tell" is not the same as "nothing is
+ * there". Only used on the rename() path below, where getting this wrong means
+ * overwriting a file rather than merely misreporting one — under link() the
+ * kernel answered the question for us and an unreadable destination could never
+ * be mistaken for a free name. A transient EIO or ESTALE on a removable or
+ * network volume is exactly the case this catches, and those are the volumes
+ * the rename() path exists for.
+ *
+ * lstat, not stat, and it must stay lstat: a dangling symlink still occupies the
+ * name, and treating it as absent would silently delete it.
+ */
+const nameIsFree = async (filePath) => {
+  try {
+    await fs.lstat(filePath);
+    return false;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return true;
+    throw error;
+  }
+};
+
+/**
+ * Does this link() failure mean the filesystem has no hard links, as opposed to
+ * something being wrong with these particular files?
+ *
+ * Linux's VFS returns EPERM rather than ENOTSUP for a filesystem with no ->link
+ * operation, so EPERM has to count or the fallback would never fire on FAT
+ * there. But link() also returns EPERM for a DIRECTORY on every POSIX system,
+ * and rename() moves a directory quite happily — so that case is excluded
+ * explicitly, or the fallback would start doing something the old code refused.
+ *
+ * The other EPERM causes (sandbox denial, an immutable flag, a sticky parent)
+ * all block rename() just as thoroughly, so falling through on those costs a
+ * clearer error message and nothing else.
+ *
+ * EOPNOTSUPP is deliberately absent: libuv has no mapping for it, so on macOS it
+ * would arrive as code 'UNKNOWN' and never match, and on Linux it is the same
+ * errno as ENOTSUP and is already covered. EXDEV is absent too — rename() fails
+ * with it just the same, so treating it as a fallback case would buy nothing and
+ * only bury the real diagnosis.
+ */
+async function noHardLinks(error, from) {
+  if (error.code === 'ENOTSUP' || error.code === 'ENOSYS') return true;
+  if (error.code !== 'EPERM') return false;
+  return !(await fs.lstat(from)).isDirectory();
+}
+
+/**
+ * Move a file without ever overwriting what is already at the destination.
+ * Throws EEXIST rather than clobbering — see rule 1.
+ *
+ * Prefers link() + unlink(), and falls back to a checked rename() on
+ * filesystems that have no hard links. Both paths are all-or-nothing: they
+ * either move the file or leave everything exactly as they found it.
  */
 async function moveNoClobber(from, to) {
-  await fs.link(from, to);
-  await fs.unlink(from);
+  let linkFailure = null;
+  try {
+    await fs.link(from, to);
+  } catch (error) {
+    if (!(await noHardLinks(error, from))) throw error;
+    linkFailure = error;
+  }
+
+  if (!linkFailure) {
+    try {
+      await fs.unlink(from);
+    } catch (error) {
+      // The link succeeded, so the file is under two names right now. Drop the
+      // one we added: throwing with it still in place would strand a hidden
+      // duplicate that nothing ever cleans up, because the caller only records
+      // this entry as staged once this function RETURNS.
+      await fs.unlink(to).catch(() => {});
+      throw error;
+    }
+    return;
+  }
+
+  // No hard links here — exFAT, FAT32, most SMB. rename(2) is the only way to
+  // move a file on these, and rename silently clobbers, so the check below is
+  // the entire guarantee. See rule 1 for why the gap between the two is
+  // tolerable and why closing it is not worth what it would cost.
+  if (!(await nameIsFree(to))) {
+    throw Object.assign(new Error(`EEXIST: file already exists, rename '${from}' -> '${to}'`), {
+      code: 'EEXIST',
+      // Keep the link() failure attached. If it was a genuine permission error
+      // rather than a missing feature, this is the only trace of the real cause.
+      cause: linkFailure
+    });
+  }
+  await fs.rename(from, to);
 }
 
 // ---------------------------------------------------------------------------
@@ -232,13 +344,34 @@ async function runRenameTransaction(moves) {
       landed.push(entry);
     }
   } catch (error) {
-    await rollback(staged, landed);
+    try {
+      await rollback(staged, landed);
+    } catch (rollbackError) {
+      // Both halves matter here. The first says why the rename stopped, the
+      // second says why the files could not be put back — and without the
+      // instruction at the end the user is left with photos under hidden
+      // temporary names and no idea that a command exists to retrieve them.
+      //
+      // The manifest is deliberately NOT removed: throwing from here skips the
+      // rm below, which is what leaves undo-rename something to work with.
+      throw new Error(
+        `Rename failed (${error.message}), and putting the files back also failed ` +
+          `(${rollbackError.message}). Some files are still under temporary names. ` +
+          `Run "photo-toolset undo-rename" to finish restoring them.`,
+        { cause: error }
+      );
+    }
     // The rollback succeeded, so the manifest has nothing left to recover.
     await fs.rm(manifestPath, { force: true });
     throw new Error(`Rename failed and every file was put back: ${error.message}`);
   }
 
   // Make the new directory entries durable before we record the rename as done.
+  //
+  // Best effort only, and on exFAT effectively a no-op — fsyncDirectory
+  // swallows the failure, which costs durability rather than correctness. Rule
+  // 3 still holds on those volumes because what recovery actually needs is the
+  // MANIFEST, and that lives on the internal disk where fsync means something.
   for (const dir of new Set(entries.map((entry) => path.dirname(entry.to)))) {
     await fsyncDirectory(dir);
   }
@@ -312,24 +445,74 @@ async function describeManifest(manifestPath) {
 /**
  * Undo one rename, whether it completed or was interrupted.
  *
- * A file may be at any of three names depending on where the interruption
- * landed, so each is checked in the order it would have been reached. `from`
- * already existing means that file never moved, which is not an error.
+ * Two phases, for the reason given in rule 2: an undo is the inverse
+ * permutation, so it has cycles too, and moving files straight back one at a
+ * time collides with whatever has not moved yet.
+ *
+ * Files are staged through `entry.temp` — the temporary name the manifest
+ * ALREADY records — rather than a freshly minted one. That is what makes an
+ * interrupted undo resumable: at every instant each file sits at one of the
+ * three names written in the manifest, so running undo again picks up exactly
+ * where it stopped. Staging through fresh names would strand files under names
+ * no record mentions.
  */
 async function undoManifest(manifestPath) {
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+  const entries = manifest.entries;
   const restored = [];
   const failures = [];
+  const staged = [];
 
-  for (const entry of manifest.entries) {
+  if (!entries.length) {
+    await fs.rm(manifestPath, { force: true });
+    return { restored, failures, manifestPath };
+  }
+
+  // Where a file actually is cannot be decided by looking at one name in
+  // isolation, because the batch's `from` and `to` names overlap. Renumbering
+  // a-01,02,03 down to a-00,01,02 leaves a file at every name in both sets, so
+  // an occupied `from` may hold this entry's file or a DIFFERENT entry's.
+  // Guessing wrong does not throw: it skips a file that needed restoring,
+  // reports success, and takes the manifest with it.
+  //
+  // What resolves it is that phase 1 of a rename always finishes before phase 2
+  // starts, so the batch is in exactly one of two states, and the LAST entry's
+  // temp name tells them apart. Temp names carry a pid and a counter, so unlike
+  // `from` and `to` they are never ambiguous about whose file they hold.
+  //
+  //   vacated — phase 1 got all the way through. Every file has left its
+  //             original name and is at `temp`, or at `to` if phase 2 reached
+  //             it. No `from` name holds a file from this batch.
+  //   not     — phase 1 is still part-way. No file has reached a `to` name yet,
+  //             so a `to` that looks occupied is really some other entry's
+  //             original sitting exactly where it always was, and must not be
+  //             touched.
+  const vacated = manifest.completed || (await exists(entries[entries.length - 1].temp));
+
+  // Phase 1: get every file that still needs restoring onto its temp name, so
+  // that every `from` name is free before any of them is claimed.
+  for (const entry of entries) {
     try {
-      if (await exists(entry.from)) continue; // never moved, or already restored
-      const current = (await exists(entry.to)) ? entry.to : (await exists(entry.temp)) ? entry.temp : null;
-      if (!current) {
+      if (await exists(entry.temp)) {
+        staged.push(entry); // interrupted rename, or an interrupted undo
+      } else if (vacated && (await exists(entry.to))) {
+        await moveNoClobber(entry.to, entry.temp);
+        staged.push(entry);
+      } else if (!(await exists(entry.from))) {
+        // Not at any of its three names. Reported rather than skipped, which
+        // also keeps the manifest alive for another attempt.
         failures.push(`${path.basename(entry.from)} could not be found`);
-        continue;
       }
-      await moveNoClobber(current, entry.from);
+      // else: still at `from`, never moved. Nothing to do.
+    } catch (error) {
+      failures.push(`${path.basename(entry.from)}: ${error.message}`);
+    }
+  }
+
+  // Phase 2: every original name is free now, so the files can go home.
+  for (const entry of staged) {
+    try {
+      await moveNoClobber(entry.temp, entry.from);
       restored.push(entry.from);
     } catch (error) {
       failures.push(`${path.basename(entry.from)}: ${error.message}`);
